@@ -1,156 +1,143 @@
-# Stage Explorer — Carte des entreprises CIEL
+# Stage Explorer — Carte des entreprises pour le bac pro CIEL
 
-Carte interactive des entreprises et structures susceptibles d'accueillir des élèves de **bac pro CIEL** (Cybersécurité, Informatique et réseaux, Électronique) dans les départements **06 (Alpes-Maritimes), 13 (Bouches-du-Rhône) et 83 (Var)**.
+Stage Explorer est une carte interactive destinée à aider les élèves du **bac pro CIEL (Cybersécurité, Informatique et réseaux, Électronique)** à identifier des structures susceptibles de les accueillir en PFMP.
 
-Le projet est administré par l'enseignant depuis son poste Linux. Les données sont collectées et préparées localement ; Supabase est la base centrale et SQLite reste une copie locale de travail et de secours. Le site est publié avec GitHub Pages et lit les fiches publiées directement dans Supabase.
+Le projet couvre principalement les départements **06 (Alpes-Maritimes), 13 (Bouches-du-Rhône) et 83 (Var)**.
 
-## Accéder à la carte
+[**Ouvrir Stage Explorer**](https://travis4899.github.io/bacpro-ciel-lorgues-pfmp/)
 
-[Ouvrir Stage Explorer](https://travis4899.github.io/bacpro-ciel-lorgues-pfmp/)
+## Origine et sélection des données
 
-## Fonctionnement général
+Les données d'entreprises proviennent de **[data.gouv.fr](https://www.data.gouv.fr/)** et des jeux de données publics associés, notamment les données du répertoire Sirene. Elles sont complétées par d'autres sources ouvertes (OpenStreetMap, annuaire de l'administration) et, lorsque cela est possible, par les coordonnées publiées par les entreprises.
 
-La chaîne de mise à jour est exécutée **manuellement par l'enseignant** :
+Les établissements sont sélectionnés et classés à partir de leurs **codes NAF** et d'autres critères de qualification. Les activités NAF sont rapprochées du **référentiel du diplôme BAC PRO CIEL** : systèmes d'information, réseaux et télécommunications, cybersécurité, électronique et activités connexes. Ce rapprochement permet d'estimer la pertinence d'une structure pour une PFMP ; il constitue une aide à la recherche, pas une garantie qu'elle accueille des stagiaires.
 
-1. **Synchronisation préalable** — fusionne les changements des deux côtés : récupère dans SQLite les modifications du site et transmet à Supabase les changements locaux en attente.
-2. **Collecte** — interroge les sources de données et conserve les réponses dans le cache local.
-3. **Construction** — fusionne les sources, dédoublonne, classe les établissements, enrichit les contacts et prépare les données automatiques.
-4. **Synchronisation locale** — intègre les données automatiques dans SQLite, calcule les indicateurs CIEL et géocode les fiches manuelles si nécessaire.
-5. **Synchronisation Supabase** — envoie les changements locaux et fusionne les modifications distantes, avec détection des conflits.
-6. **Publication** — un push sur la branche `main` déclenche GitHub Actions, qui publie simplement le dossier `public/`. Aucun script Python ni export SQLite n'est exécuté sur GitHub.
+Les données sont ensuite géolocalisées, dédoublonnées et enrichies. Les informations disponibles peuvent être incomplètes ou ne plus être à jour : elles doivent être vérifiées avant toute prise de contact.
 
-Les opérations sont regroupées dans `stage-explorer.sh`, le point d'entrée unique : initialisation de la base centrale, initialisation d'un poste, synchronisation seule ou mise à jour complète.
+## Fonctionnalités
 
-## Pour l'enseignant
+- Carte et liste des entreprises, avec recherche par nom, commune, activité ou code NAF.
+- Filtres par pertinence CIEL, famille de métiers, pôle du référentiel, département, distance et moyens de contact.
+- Fiches avec coordonnées et contacts lorsqu'ils sont disponibles.
+- Favoris enregistrés dans le navigateur.
+- Suivi des structures ayant déjà accueilli un élève.
+- Interface d'administration réservée aux enseignants autorisés : modification des fiches, statut « Stage réalisé » et masquage.
+- Consultation publique en lecture seule.
 
-### Installation
+## Architecture
 
-Python 3.10 ou supérieur est recommandé. Les scripts utilisent principalement la bibliothèque standard.
+| Composant | Rôle |
+|---|---|
+| **GitHub Pages** | Héberge le site statique (HTML, CSS et JavaScript). |
+| **Supabase / PostgreSQL** | Base centrale de référence ; le site y lit directement les fiches publiables. |
+| **Supabase Auth** | Authentification individuelle des enseignants. |
+| **SQLite** (database/entreprises.db) | Copie locale de travail utilisée par les scripts de collecte, de traitement et de synchronisation. |
+| **Scripts Python** | Collecte, dédoublonnage, qualification CIEL, géocodage et synchronisation. |
+| **Umami Cloud** | Mesure d'audience du site. |
+
+Le site est statique : aucune collecte ni aucun traitement Python ne s'exécute sur GitHub Pages. Les fiches affichées sont lues dans Supabase ; les exports JSON/CSV du dépôt sont conservés comme sauvegardes et ressources secondaires.
+
+## Base de données Supabase
+
+Supabase est la **source centrale des fiches**. La copie SQLite permet de travailler localement et de lancer les traitements ; elle est synchronisée avec la base centrale.
+
+### Principales tables et vues
+
+| Objet | Fonction |
+|---|---|
+| public.entreprises | Table principale des établissements (clé primaire : siret). Contient identité, adresse, code NAF, catégorie, coordonnées, contacts, classement CIEL, suivi de stage et état de publication. |
+| public.meta | Métadonnées du référentiel. |
+| private.enseignants | Liste des comptes autorisés à administrer les fiches ; cette table n'est pas exposée à l'API publique. |
+| public.lieux_publics | Vue de lecture utilisée par le site ; elle ne présente que les champs et fiches destinés à la consultation publique. |
+
+Dans entreprises, les champs adeq, poles, acts et fam décrivent le rapprochement avec les activités et pôles CIEL. stage conserve l'information de stage réalisé, masquer contrôle la publication, overrides mémorise les corrections manuelles à préserver et revision permet de détecter les modifications concurrentes.
+
+### Accès et sécurité
+
+- Les visiteurs utilisent une clé **publishable** prévue pour le navigateur et consultent uniquement les données autorisées par la vue et les règles RLS.
+- Les enseignants se connectent avec leur compte Supabase Auth. Les droits d'écriture sont réservés aux comptes inscrits dans la liste blanche privée ; les contrôles sont appliqués côté base, pas seulement dans l'interface.
+- Les modifications réalisées depuis le site sont enregistrées directement dans Supabase. Elles sont ajoutées aux overrides afin de ne pas être écrasées par les prochaines mises à jour automatiques.
+- Les scripts locaux utilisent une clé secrète serveur (SUPABASE_SERVICE_ROLE_KEY ou SUPABASE_SECRET_KEY). **Cette clé ne doit jamais être placée dans le site, dans un fichier versionné ou dans le dépôt public.**
+
+### Synchronisation avec SQLite
+
+La synchronisation repose sur un instantané local du dernier état échangé et compare cet état avec SQLite et Supabase :
+
+- une modification présente d'un seul côté est propagée ;
+- des modifications sur des champs différents peuvent être fusionnées ;
+- une correction protégée par overrides est préservée ;
+- des modifications concurrentes incompatibles sont signalées au lieu d'être écrasées automatiquement.
+
+Les tables locales sync_state et sync_meta conservent ces instantanés, révisions et marqueurs. Elles sont indispensables au mécanisme de synchronisation et doivent être conservées avec la base SQLite.
+
+## Administration des fiches
+
+La gestion pédagogique des fiches se fait **directement depuis le site**, après connexion avec un compte enseignant autorisé.
+
+L'enseignant peut modifier les informations d'une fiche (nom, adresse, contacts et note), indiquer qu'un stage a été réalisé, ou masquer/rétablir une fiche. Les changements sont enregistrés dans Supabase et deviennent visibles sur le site sans export ni publication GitHub.
+
+Les visiteurs non connectés ne disposent que de la consultation. La création des comptes enseignants et l'attribution des droits sont réservées à l'administrateur du projet.
+
+## Installation et configuration du poste de travail
+
+Prérequis : Linux, Git et Python 3.10 ou supérieur.
 
 ```bash
 git clone https://github.com/travis4899/bacpro-ciel-lorgues-pfmp.git
 cd bacpro-ciel-lorgues-pfmp
 ```
 
-Définir ensuite les variables d'environnement `SUPABASE_URL` et `SUPABASE_SERVICE_ROLE_KEY` (voir [la documentation des scripts](scripts/README.md#4-synchroniser-avec-supabase--supabase_syncpy)). Pour un poste de travail neuf, initialiser SQLite depuis la base centrale :
+Créer un fichier .env à la racine du dépôt :
+
+```dotenv
+SUPABASE_URL=https://krjazwnguzynfbckilxx.supabase.co
+SUPABASE_SERVICE_ROLE_KEY=VOTRE_CLE_SECRETE
+```
+
+Le fichier .env est ignoré par Git. Ne jamais partager ni versionner la clé secrète. Les variables déjà présentes dans l'environnement du terminal restent prioritaires.
+
+Pour initialiser un poste à partir des données centrales :
 
 ```bash
 sh ./stage-explorer.sh --init-poste
 ```
 
-Cette commande crée la base locale si nécessaire, sauvegarde une éventuelle base existante, puis récupère les fiches et l'état de synchronisation depuis Supabase. Elle n'envoie aucune donnée vers le serveur. Il ne faut pas utiliser `--initial-import` pour cette opération.
+Cette opération sauvegarde une éventuelle base SQLite existante puis récupère les fiches et l'état de synchronisation depuis Supabase. Elle ne modifie pas la base distante.
 
-### Mettre à jour les données
+## Mise à jour et maintenance
 
-Mise à jour habituelle (réutilise les réponses déjà présentes dans le cache) :
+Le point d'entrée recommandé est stage-explorer.sh :
 
-```bash
-sh ./stage-explorer.sh --maj
-```
-
-Rafraîchissement des sources de collecte (supprime le cache des API de collecte concernées avant de télécharger à nouveau les données) :
-
-```bash
-sh ./stage-explorer.sh --maj-api
-```
-
-La commande `--maj` enchaîne :
-
-- `scripts/supabase_sync.py --sync` (avant la collecte)
-- `scripts/collecte.py`
-- `scripts/construire.py`
-- `scripts/sqlite_sync.py --sync-auto --geocode` (dont le calcul des indicateurs CIEL)
-- `scripts/supabase_sync.py --sync` (après la collecte)
-- `scripts/sqlite_sync.py --export` (export de sauvegarde JSON/CSV)
-
-Le détail des scripts, de leurs options et des fichiers produits est décrit dans [scripts/README.md](scripts/README.md).
-
-Après l'exécution, vérifier le bilan des synchronisations et la carte. Les fiches sont déjà enregistrées dans Supabase : elles sont lues directement par le site et ne nécessitent pas de commit Git pour être mises à jour.
-
-Les fichiers `database/entreprises.db` et `public/data/lieux.json` / `lieux-stage-ciel.csv` peuvent être versionnés comme sauvegardes locales, en gardant à l'esprit que le dépôt est public. Un push sur `main` sert à publier les changements de code et les référentiels statiques du site ; le workflow GitHub Actions ne lance ni collecte, ni construction, ni synchronisation SQLite.
-
-### Gérer les fiches manuellement
-
-```bash
-# Lister les entreprises
-python3 scripts/entreprises.py liste
-
-# Rechercher un nom ou une commune
-python3 scripts/entreprises.py liste Draguignan
-
-# Ajouter, modifier ou masquer une fiche
-python3 scripts/entreprises.py ajouter
-python3 scripts/entreprises.py modifier SIRET_OU_IDENTIFIANT
-python3 scripts/entreprises.py masquer SIRET_OU_IDENTIFIANT
-python3 scripts/entreprises.py afficher SIRET_OU_IDENTIFIANT
-python3 scripts/entreprises.py supprimer SIRET_OU_IDENTIFIANT
-```
-
-Ces commandes agissent uniquement sur la copie SQLite locale. Pour transmettre une modification faite avec `entreprises.py` à la base centrale, lancer ensuite `sh ./stage-explorer.sh --sync`. Pour éviter un conflit, synchroniser d'abord le poste avec Supabase avant une intervention locale.
-
-Les corrections manuelles sont conservées dans la colonne `overrides` et protégées des prochaines mises à jour automatiques. Les modifications effectuées depuis le site sont, elles, écrites directement dans Supabase. Les champs `stage` et `note` sont visibles dans la vue publique : ne saisir que des informations destinées à être rendues publiques.
-
-Une fiche masquée ou signalée absente du calcul automatique n'est pas publiée. La gestion détaillée depuis le site et depuis les scripts est décrite dans [Gestion des fiches](docs/gestion-fiches.md).
-
-## Documentation technique
-
-- [Maintenance](docs/MAINTENANCE.md) : commandes d'exploitation, initialisation des postes, synchronisation, conflits et sauvegardes.
-- [Architecture Supabase](docs/architecture-supabase.md) : modèle de données, sécurité, accès et fonctionnement de la synchronisation.
-- [Gestion des fiches](docs/gestion-fiches.md) : procédures de correction depuis le site ou les scripts.
-- [Administration des enseignants](docs/administration.md) : comptes et droits d'accès.
-- [Documentation des scripts](scripts/README.md) : rôle et options des scripts internes.
-
-## Pour les élèves
-
-- Carte et liste interactives des entreprises.
-- Recherche par nom, ville, activité et code NAF.
-- Filtres par famille de métiers, pôle CIEL, département et distance autour d'une commune.
-- Fiches avec téléphone, e-mail et site web lorsqu'ils sont disponibles.
-- Filtres de contact indépendants : téléphone, e-mail et site web.
-- Filtre global « Au moins un moyen de contact » : téléphone, e-mail ou site web.
-- Filtre « Stage déjà réalisé » pour retrouver les structures ayant déjà accueilli un élève.
-- Les filtres de contact et de stage sont décochés à chaque nouveau chargement ; ils ne sont pas mémorisés. Les autres préférences de recherche restent conservées selon leur fonctionnement habituel.
-- Lorsque plusieurs filtres de contact sont activés, ils se cumulent : une entreprise doit satisfaire chacun des critères sélectionnés. Le filtre global, lui, accepte au moins l'un des trois moyens de contact.
-- Les compteurs affichent le nombre de fiches correspondant à chaque critère.
-- Favoris conservés dans le navigateur.
-- Connexion individuelle des enseignants via Supabase Auth avec session persistante.
-- Modification des coordonnées, contacts et notes par les enseignants autorisés.
-- Cases « Stage réalisé » et « Masqué » directement dans chaque résultat, réservées aux enseignants connectés.
-- Filtre enseignant « Afficher les fiches masquées » : affiche uniquement les fiches masquées, dans la liste et sur la carte, avec des marqueurs visuellement distincts ; elles peuvent être rétablies depuis leur fiche.
-- Les visiteurs non connectés conservent une consultation seule.
-
-## Administration des fiches
-
-La procédure de création des comptes enseignants est décrite dans [la documentation d’administration](docs/administration.md). Les droits d’écriture sont contrôlés par RLS et une liste blanche privée dans Supabase.
-
-## Organisation des données
-
-| Chemin | Rôle |
+| Commande | Utilisation |
 |---|---|
-| `sources/` | Listes et fichiers fournis par l'enseignant pour enrichir la collecte. |
-| `cache/` | Réponses d'API et caches d'enrichissement locaux, régénérables. |
-| `donnees/lieux_auto.json` | Résultat intermédiaire de la construction automatique. |
-| `database/entreprises.db` | Copie locale de travail de Supabase, avec les fiches, corrections et états de synchronisation. |
-| `public/data/` | Référentiels JSON et exports JSON/CSV conservés comme sauvegarde. |
-| `public/` | Site statique publié par GitHub Pages. |
+| sh ./stage-explorer.sh --sync | Synchronisation seule entre SQLite et Supabase. |
+| sh ./stage-explorer.sh --maj | Mise à jour complète : synchronisation, collecte (cache réutilisé), construction, intégration SQLite, nouvelle synchronisation et exports. |
+| sh ./stage-explorer.sh --maj-api | Même chaîne, avec rafraîchissement des caches API concernés. |
+| sh ./stage-explorer.sh --init-poste | Initialise une copie locale depuis Supabase. |
+| sh ./stage-explorer.sh --init-base | Première création de la base centrale uniquement ; confirmation explicite demandée. |
 
-## Données et confidentialité
+Après une mise à jour, vérifier le bilan de synchronisation. En cas de conflit, ne pas forcer l'écrasement : examiner les champs concernés et sauvegarder la base SQLite avant toute opération corrective.
 
-Le dépôt est public : la base `database/entreprises.db`, les fichiers du site et leur historique Git sont donc accessibles publiquement. N'y enregistrer que des informations professionnelles que tu acceptes de rendre publiques.
+Documentation complémentaire :
 
-La carte lit les fiches dans la vue Supabase `public.lieux_publics`, avec une clé publishable et les règles RLS. Les fichiers JSON locaux encore chargés par le site ne contiennent que des référentiels secondaires (NAF, communes, contours et métadonnées) ; `lieux.json` est conservé comme sauvegarde et n'est plus la source principale du site. La clé `service_role` ne doit jamais être intégrée au navigateur.
+- [Documentation des scripts](scripts/README.md) — rôle des scripts, options et configuration.
+- [Maintenance](docs/MAINTENANCE.md) — procédures, sauvegardes et résolution des incidents.
+- [Architecture Supabase](docs/architecture-supabase.md) — détails du modèle, des accès et de la synchronisation.
+- [Administration des enseignants](docs/administration.md) — comptes et droits.
 
-## Origine et projet de référence
+## Publication et services
 
-Stage Explorer est un projet dérivé de **Trouve Ta Voie PFMP**, développé au lycée Louise Michel de Ruffec :
+- **Site :** [GitHub Pages](https://travis4899.github.io/bacpro-ciel-lorgues-pfmp/)
+- **Code source :** [GitHub](https://github.com/travis4899/bacpro-ciel-lorgues-pfmp)
+- **Base centrale et authentification :** [Supabase](https://supabase.com/)
+- **Statistiques de fréquentation :** [Umami Cloud](https://cloud.umami.is/)
 
-- Projet de référence : [Trouve Ta Voie PFMP — Forge des Apps Éducation](https://forge.apps.education.fr/bacprociel/lp-louise-michel-ruffec/Trouve_Ta_Voie_PFMP)
-- Adaptation : **Stage Explorer**, destinée à la section Bac Pro CIEL du lycée de Lorgues.
+Un push sur main déclenche la publication du site par GitHub Actions. Le workflow publie les fichiers statiques ; il ne lance ni collecte, ni traitement, ni synchronisation de la base.
 
-L'essentiel du code source initial provient du projet de référence. Stage Explorer en reprend la base et l'a fait évoluer, notamment par des modifications des scripts de collecte et de traitement des données, ainsi que par une évolution importante de l'architecture : les données sont désormais centralisées dans **Supabase**, avec une base **SQLite locale** utilisée pour le travail, la synchronisation et les sauvegardes.
+## Données, confidentialité et licences
 
-Les développements et adaptations propres à Stage Explorer ne doivent pas être confondus avec le code repris du projet d'origine. Les droits et conditions de réutilisation du code source initial restent ceux de sa licence d'origine.
+Le dépôt étant public, les fichiers versionnés (dont les exports et la base SQLite lorsqu'elle est présente) ainsi que leur historique Git sont accessibles publiquement. N'y conserver que des informations professionnelles destinées à être diffusées. Les secrets Supabase restent exclusivement dans l'environnement local.
 
-## Sources et licences
+Le site utilise Umami Cloud pour mesurer sa fréquentation. Les modalités d'information des visiteurs et les obligations applicables en matière de protection des données doivent être vérifiées pour le contexte de l'établissement.
 
-Les sources de données et leurs licences sont indiquées dans l'interface. Code sous licence MIT.
+Stage Explorer est une adaptation du projet [Trouve Ta Voie PFMP](https://forge.apps.education.fr/bacprociel/lp-louise-michel-ruffec/Trouve_Ta_Voie_PFMP), développé au lycée Louise Michel de Ruffec. Le code est distribué sous licence MIT ; les licences des sources de données et bibliothèques utilisées sont indiquées dans l'interface et les fichiers du projet.
