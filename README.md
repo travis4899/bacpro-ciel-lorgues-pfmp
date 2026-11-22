@@ -90,11 +90,11 @@ cd bacpro-ciel-lorgues-pfmp
 Créer un fichier .env à la racine du dépôt :
 
 ```dotenv
-SUPABASE_URL=https://krjazwnguzynfbckilxx.supabase.co
+SUPABASE_URL=https://VOTRE-PROJET.supabase.co
 SUPABASE_SERVICE_ROLE_KEY=VOTRE_CLE_SECRETE
 ```
 
-Le fichier .env est ignoré par Git. Ne jamais partager ni versionner la clé secrète. Les variables déjà présentes dans l'environnement du terminal restent prioritaires.
+Récupérer l'URL du projet et la clé secrète dans les paramètres Supabase. Ces informations doivent rester dans le fichier .env local et ne jamais être publiées sur GitHub. Le fichier .env est ignoré par Git. Les variables déjà présentes dans l'environnement du terminal restent prioritaires.
 
 Pour initialiser un poste à partir des données centrales :
 
